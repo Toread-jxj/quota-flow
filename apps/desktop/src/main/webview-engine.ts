@@ -6,7 +6,7 @@
 // 窗口策略：默认隐藏；设置「显示豆包窗口」（showWebview=true，本地缓存，用于测试/观察）时可见。
 //   注意：隐藏窗口下豆包发送事件可能不触发（Enter/点击在无焦点页面失效），测试时可开启显示。
 
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, dialog, session } from 'electron'
 import { logGeneration } from './diagnostics'
 import {
   raceDoubaoOperationWithClose,
@@ -18,7 +18,7 @@ import { pickNewVideoResult } from './video-result-policy'
 import { decideDoubaoChildWindow, findNewDoubaoFailureSignal, hasNewDoubaoFailureCount, shouldStartDoubaoManagedWindow } from './doubao-page-failure-policy'
 import { summarizeDoubaoNetworkFailures, type DoubaoNetworkFailure } from './doubao-network-diagnostics'
 import { hasConfirmRequestAfterPrompt } from './confirm-request-policy'
-import { advanceDoubaoUploadReadiness, isDoubaoUploadReadyAfterGrace } from './doubao-upload-readiness-policy'
+import { decideDoubaoUploadReadiness } from './doubao-upload-readiness-policy'
 import { decideDoubaoPageReadiness, type DoubaoPageReadinessSnapshot } from './doubao-page-readiness-policy'
 import { readFileSync } from 'node:fs'
 
@@ -185,14 +185,13 @@ const openVideoTabScript = (): unknown => {
   return { ok: true, text: textOf(hit).slice(0, 20) }
 }
 
-// 上传图片（图生视频）：找到上传 input，注入 File 并触发 change，等待上传完成
+// 上传图片（图生视频）：找到上传 input，注入 File 并触发 change，动态检测上传状态
 const uploadImagesScript = (
   dataUrls: string[],
   uploadFailureBaselineReady = false,
   baselineUploadFailureCount = 0,
   uploadNetworkEpoch = 0,
-  advanceReadiness: typeof advanceDoubaoUploadReadiness,
-  readyAfterGrace: typeof isDoubaoUploadReadyAfterGrace
+  decideReadiness: typeof decideDoubaoUploadReadiness
 ): unknown => {
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
   const findInput = (): HTMLInputElement | null => {
@@ -238,14 +237,12 @@ const uploadImagesScript = (
     input.files = dt.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
     input.dispatchEvent(new Event('input', { bubbles: true }))
-    // 恢复已稳定版本的上传等待策略：至少等待约 9.75 秒，上传文案消失后再等 2 秒。
-    // 不再使用 a49d200 引入的 1.5 秒快速稳定判定，避免页面短暂空窗导致误判。
-    let done = false
-    let stableClearSamples = 0
+    // 给页面一个事件循环窗口更新上传状态；不是固定上传等待。
+    await sleep(300)
     let lastPendingText = ''
+    let pendingObserved = false
     const startedAt = Date.now()
-    for (let w = 0; w < 40; w++) {
-      await sleep(750)
+    for (let attempt = 0; attempt < 3; attempt++) {
       if (window.__qfUploadCancel) {
         return { ok: false, cancelled: true, reason: '已手动终止生成（提示词未发送）' }
       }
@@ -293,41 +290,77 @@ const uploadImagesScript = (
       }
       const pendingMatch = text.match(/上传中|正在上传|压缩中|处理中/)
       const pending = !!pendingMatch
+      if (pending) pendingObserved = true
       lastPendingText = pendingMatch?.[0] || ''
-      const readiness = advanceReadiness(
-        { stableClearSamples },
-        {
-          minimumWaitElapsed: w > 12,
-          pending,
-          acceptedFileCount: input.files?.length ?? 0,
-          expectedFileCount: files.length
-        }
+      const uploadSucceeded = networkObservations.some((item) =>
+        item.kind === 'upload' && item.epoch === uploadNetworkEpoch &&
+        item.transportError !== true && typeof item.status === 'number' && item.status >= 200 && item.status < 400
       )
-      stableClearSamples = readiness.stableClearSamples
-      if (readiness.shouldFinalCheck) {
-        await sleep(2000)
-        const afterText = document.body ? document.body.innerText : ''
-        const stillPending = /上传中|正在上传|压缩中|处理中/.test(afterText)
-        const afterFileCount = input.files?.length ?? 0
-        if (readyAfterGrace(stillPending, afterFileCount, files.length)) {
-          done = true
-          break
+      const decision = decideReadiness(
+        attempt,
+        uploadSucceeded || (pendingObserved && !pending),
+        pending,
+        input.files?.length ?? 0,
+        files.length
+      )
+      if (decision.action === 'ready') {
+        results.push({ ok: true, count: files.length })
+        return {
+          ok: true,
+          results,
+          diagnostics: {
+            elapsedMs: Date.now() - startedAt,
+            fileCount: files.length,
+            inputFileCount: input.files?.length ?? 0,
+            lastPendingText: null,
+            attempts: attempt + 1
+          }
         }
-        stableClearSamples = 0
       }
+      if (decision.action === 'wait') await sleep(decision.waitMs)
     }
-    results.push({ ok: done, count: files.length })
+    results.push({ ok: false, count: files.length })
     return {
-      ok: results.length > 0 && results.every((r) => r.ok),
+      ok: false,
+      reason: '图片同步状态连续三次未稳定',
+      resyncSuggested: true,
       results,
       diagnostics: {
         elapsedMs: Date.now() - startedAt,
         fileCount: files.length,
         inputFileCount: input.files?.length ?? 0,
-        lastPendingText: lastPendingText || null
+        lastPendingText: lastPendingText || null,
+        attempts: 3
       }
     }
   })()
+}
+
+/** 重新同步前清理当前窗口中尚未提交的编辑区和文件输入，不创建新窗口。 */
+async function clearDoubaoUploadDraft(win: BrowserWindow): Promise<boolean> {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return false
+  const result = await win.webContents.executeJavaScript(`(() => {
+    const editors = [...document.querySelectorAll('[class*="ProseMirror"], [class*="tiptap"], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"]')]
+      .filter((el) => el.offsetParent !== null);
+    const editor = editors[0];
+    const inputs = [...document.querySelectorAll('input[type="file"]')];
+    if (!editor || inputs.length === 0) return { ok: false };
+    editor.focus();
+    try { document.execCommand('selectAll', false); document.execCommand('delete', false); } catch {}
+    try { editor.innerHTML = ''; } catch {}
+    editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+    for (const input of inputs) {
+      try {
+        const empty = new DataTransfer();
+        input.files = empty.files;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch {}
+    }
+    const inputFileCount = inputs.reduce((sum, input) => sum + (input.files?.length ?? 0), 0);
+    return { ok: inputFileCount === 0, inputFileCount };
+  })()`, true) as { ok?: boolean }
+  return result?.ok === true
 }
 
 // 图生视频：保留已上传图片，写入并聚焦提示词；Enter 由主进程发送真实输入事件。
@@ -1939,61 +1972,112 @@ async function runDoubaoGenerationInternal(options: DoubaoGenerateOptions): Prom
     }
     progress(options, 'upload-images', { count: dataUrls.length })
     const uploadFailureBaselineCount = failureSignalBaseline.filter((signal) => signal === 'upload-retry-visible').length
-    const uploadNetworkEpoch = await beginDoubaoNetworkOperation(win, 'upload')
-    let uploadOk = false
-    let uploadDetail: unknown = null
-    let uploadCancelled = false
-    try {
-      await win.webContents.executeJavaScript('window.__qfUploadCancel = false', true)
-      let uploadSettled = false
-      const uploadPromise = win.webContents.executeJavaScript(
-        '(' + uploadImagesScript.toString() + ')(' +
-          JSON.stringify(dataUrls) + ',' +
-          failureSignalBaselineReady + ',' +
-          uploadFailureBaselineCount + ',' +
-          uploadNetworkEpoch + ',' +
-          advanceDoubaoUploadReadiness.toString() + ',' +
-          isDoubaoUploadReadyAfterGrace.toString() + ')',
-        true
-      )
-      const abortUploadPromise = (async () => {
-        while (!uploadSettled) {
-          if (shouldAbortDoubaoUpload(cancelState?.aborted === true, userClosed)) {
-            if (!userClosed) {
-              try {
-                await win.webContents.executeJavaScript('window.__qfUploadCancel = true', true)
-              } catch {}
+    const runDoubaoImageUploadAttempt = async (): Promise<{
+      detail: unknown
+      epoch: number
+      ok: boolean
+      cancelled: boolean
+      networkFailures: DoubaoNetworkFailure[]
+    }> => {
+      const epoch = await beginDoubaoNetworkOperation(win, 'upload')
+      let detail: unknown = null
+      try {
+        await win.webContents.executeJavaScript('window.__qfUploadCancel = false', true)
+        let uploadSettled = false
+        const uploadPromise = win.webContents.executeJavaScript(
+          '(' + uploadImagesScript.toString() + ')(' +
+            JSON.stringify(dataUrls) + ',' +
+            failureSignalBaselineReady + ',' +
+            uploadFailureBaselineCount + ',' +
+            epoch + ',' +
+            decideDoubaoUploadReadiness.toString() + ')',
+          true
+        )
+        const abortUploadPromise = (async () => {
+          while (!uploadSettled) {
+            if (shouldAbortDoubaoUpload(cancelState?.aborted === true, userClosed)) {
+              if (!userClosed) {
+                try {
+                  await win.webContents.executeJavaScript('window.__qfUploadCancel = true', true)
+                } catch {}
+              }
+              return { cancelled: cancelState?.aborted === true, userClosed }
             }
-            return { cancelled: cancelState?.aborted === true, userClosed }
+            await sleep(200)
           }
-          await sleep(200)
+          return null
+        })()
+        detail = await Promise.race([uploadPromise, abortUploadPromise])
+        uploadSettled = true
+      } catch {}
+      if (!!(detail as { userClosed?: boolean })?.userClosed || userClosed || win.isDestroyed() || win.webContents.isDestroyed()) {
+        return {
+          detail: { ...(detail && typeof detail === 'object' ? detail : {}), userClosed: true },
+          epoch,
+          ok: false,
+          cancelled: false,
+          networkFailures: []
         }
-        return null
-      })()
-      uploadDetail = await Promise.race([uploadPromise, abortUploadPromise])
-      uploadSettled = true
-      uploadCancelled = !!(uploadDetail as { cancelled?: boolean })?.cancelled
-      uploadOk = !!((uploadDetail as { ok?: boolean })?.ok)
-    } catch {}
-    progress(options, 'upload-images-result', uploadDetail)
-    trace('upload-result', uploadDetail)
-    if (userClosed || !!(uploadDetail as { userClosed?: boolean })?.userClosed) {
-      return failUserClosed()
+      }
+      return {
+        detail,
+        epoch,
+        ok: !!((detail as { ok?: boolean })?.ok),
+        cancelled: !!((detail as { cancelled?: boolean })?.cancelled),
+        networkFailures: await readDoubaoNetworkFailures(win, 'upload', epoch)
+      }
     }
-    if (uploadCancelled) {
-      closeWindow('cancelled', uploadDetail)
-      return abortNow()
+
+    let uploadResult = await runDoubaoImageUploadAttempt()
+    while (!uploadResult.ok) {
+      progress(options, 'upload-images-result', uploadResult.detail)
+      trace('upload-result', uploadResult.detail)
+      if (userClosed || !!(uploadResult.detail as { userClosed?: boolean })?.userClosed) {
+        return failUserClosed()
+      }
+      if (uploadResult.cancelled) {
+        closeWindow('cancelled', uploadResult.detail)
+        return abortNow()
+      }
+      if (uploadResult.networkFailures.length > 0) {
+        trace('upload-network-failed', { networkFailures: uploadResult.networkFailures })
+        closeWindow('upload-check-failed', { uploadDetail: uploadResult.detail, networkFailures: uploadResult.networkFailures })
+        return fail('图片上传网络请求失败，窗口已保留，请检查豆包页面和网络后重试')
+      }
+      if (!(uploadResult.detail as { resyncSuggested?: boolean })?.resyncSuggested) {
+        closeWindow('upload-check-failed', { uploadDetail: uploadResult.detail })
+        return fail('图片上传失败（豆包界面未确认图片上传完成），窗口已保留，请检查豆包页面后重试')
+      }
+
+      showRiskWindow(win)
+      const choiceOperation = await raceDoubaoOperationWithClose(dialog.showMessageBox(win, {
+        type: 'warning',
+        title: '图片同步未完成',
+        message: '图片同步未完成，是否重新同步？',
+        detail: '重新同步会在当前豆包窗口中清空尚未提交的输入内容和附件，然后重新上传。',
+        buttons: ['重新同步', '保留窗口人工处理'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true
+      }), windowClosed)
+      if (!('value' in choiceOperation)) return failUserClosed()
+      const choice = choiceOperation.value
+      trace('upload-resync-decision', { resync: choice.response === 0 })
+      if (choice.response !== 0) {
+        closeWindow('upload-check-failed', { uploadDetail: uploadResult.detail, resyncDeclined: true })
+        return fail('图片同步未完成，窗口已保留供人工处理')
+      }
+      if (userClosed || win.isDestroyed() || win.webContents.isDestroyed()) return failUserClosed()
+      const cleared = await clearDoubaoUploadDraft(win)
+      if (!cleared) {
+        closeWindow('upload-check-failed', { stage: 'clear-upload-draft' })
+        return fail('重新同步前清理输入区失败，窗口已保留供人工处理')
+      }
+      progress(options, 'upload-images-resync', { count: dataUrls.length })
+      uploadResult = await runDoubaoImageUploadAttempt()
     }
-    const uploadNetworkFailures = await readDoubaoNetworkFailures(win, 'upload', uploadNetworkEpoch)
-    if (uploadNetworkFailures.length > 0) {
-      trace('upload-network-failed', { networkFailures: uploadNetworkFailures })
-      closeWindow('upload-check-failed', { uploadDetail, networkFailures: uploadNetworkFailures })
-      return fail('图片上传网络请求失败，窗口已保留，请检查豆包页面和网络后重试')
-    }
-    if (!uploadOk) {
-      closeWindow('upload-check-failed', { uploadDetail, networkFailures: uploadNetworkFailures })
-      return fail('图片上传失败（豆包界面未确认图片上传完成），窗口已保留，请检查豆包页面后重试')
-    }
+    progress(options, 'upload-images-result', uploadResult.detail)
+    trace('upload-result', uploadResult.detail)
     if (failureSignalBaselineReady) {
       try {
         const uploadFailureSignalsOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript(

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getAuthService, isAuthConfigured, toTokens } from '../auth/service'
 import { ensureFreshSession, onSessionExpired } from '../auth/session'
+import { decideStartupSession, extractSessionId, shouldExitForSessionUpdate } from '../auth/single-session-policy'
 import type { TeamContext } from '@quota-flow/db-supabase'
 
 const ERROR_MAP: Record<string, string> = {
@@ -72,6 +73,8 @@ function toAuthUser(raw: RawUser | null): AuthUser | null {
   }
 }
 
+const SESSION_REPLACED_MESSAGE = '该账号已在另一台设备登录，当前设备已退出。'
+
 export function useAuth(): AuthResult {
   const [configured] = useState(() => isAuthConfigured())
   const [loading, setLoading] = useState(true)
@@ -139,6 +142,90 @@ export function useAuth(): AuthResult {
       setNotice(null)
     })
   }, [])
+
+  // 唯一实例：服务端行变更后主动通知旧客户端退出，不做轮询。
+  // 密码/OTP 登录会先 claim 再 setUser，因此订阅建立时服务端行已指向本会话。
+  useEffect(() => {
+    if (!user) return
+    const auth = getAuthService()
+    if (!auth) return
+    let stopped = false
+    let currentSessionId: string | null = null
+    let unsubscribe: (() => void) | null = null
+    let forcingExit = false
+
+    const forceExit = async (): Promise<void> => {
+      if (forcingExit || stopped) return
+      forcingExit = true
+      try {
+        await auth.signOutLocal()
+      } catch {
+        // 即使 Supabase 本地清理失败，也必须继续删除主进程持久化 token。
+      }
+      try {
+        await window.api.auth.clearSession()
+      } finally {
+        try {
+          await window.api.keysCache.clear()
+        } catch {}
+        if (!stopped) {
+          setUser(null)
+          setTeam(null)
+          setNotice(null)
+          setError(SESSION_REPLACED_MESSAGE)
+        }
+      }
+    }
+
+    const start = async (): Promise<void> => {
+      const session = await auth.getSession()
+      if (stopped || !session?.access_token) return
+      currentSessionId = extractSessionId(session.access_token)
+      if (!currentSessionId) {
+        await forceExit()
+        return
+      }
+
+      const reconcile = async (): Promise<void> => {
+        if (stopped || !currentSessionId) return
+        const active = await auth.getActiveSessionId(user.id)
+        if (stopped) return
+        if (active.error) {
+          console.error('[auth] active session check failed:', active.error)
+          return
+        }
+        const decision = decideStartupSession(active.sessionId, currentSessionId)
+        if (decision === 'replaced') {
+          await forceExit()
+          return
+        }
+        if (decision === 'claim') {
+          const claimed = await auth.claimActiveSession()
+          if (stopped) return
+          if (claimed.error || claimed.sessionId !== currentSessionId) {
+            console.error('[auth] active session claim failed:', claimed.error ?? 'session mismatch')
+          }
+        }
+      }
+
+      // 先订阅再读取，避免“读取后、订阅前”漏掉新设备的替换事件。
+      unsubscribe = auth.subscribeToActiveSession(
+        user.id,
+        (activeSessionId) => {
+          if (currentSessionId && shouldExitForSessionUpdate(currentSessionId, activeSessionId)) {
+            void forceExit()
+          }
+        },
+        () => void reconcile()
+      )
+    }
+
+    void start().catch((e) => console.error('[auth] active session setup failed:', e))
+    return () => {
+      stopped = true
+      unsubscribe?.()
+    }
+  }, [user?.id])
 
   // 会话到期前 60s 自动续期：应用常开也不会因 token 过期出现“空数据”
   useEffect(() => {
@@ -244,6 +331,16 @@ export function useAuth(): AuthResult {
       setError('登录失败：未返回会话')
       return
     }
+    const claimed = await auth.claimActiveSession()
+    const currentSessionId = extractSessionId(result.session.access_token)
+    if (!currentSessionId || claimed.error || claimed.sessionId !== currentSessionId) {
+      try {
+        await auth.signOutLocal()
+      } catch {}
+      await window.api.auth.clearSession()
+      setError(claimed.error ? `登录失败：${claimed.error}` : '登录失败：无法建立当前设备会话')
+      return
+    }
     await window.api.auth.setSession(toTokens(result.session))
     const t = await auth.getTeam(result.user?.id ?? '')
     setUser(toAuthUser(result.user as RawUser))
@@ -265,6 +362,16 @@ export function useAuth(): AuthResult {
     }
     if (!result.session) {
       setError('验证失败：未返回会话')
+      return
+    }
+    const claimed = await auth.claimActiveSession()
+    const currentSessionId = extractSessionId(result.session.access_token)
+    if (!currentSessionId || claimed.error || claimed.sessionId !== currentSessionId) {
+      try {
+        await auth.signOutLocal()
+      } catch {}
+      await window.api.auth.clearSession()
+      setError(claimed.error ? `登录失败：${claimed.error}` : '登录失败：无法建立当前设备会话')
       return
     }
     await window.api.auth.setSession(toTokens(result.session))

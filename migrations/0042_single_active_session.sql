@@ -34,6 +34,9 @@ BEGIN
     RAISE EXCEPTION 'session_id claim is required';
   END IF;
 
+  -- Ensure concurrent first logins serialize before choosing the winner.
+  PERFORM pg_advisory_xact_lock(hashtextextended(auth.uid()::TEXT, 0));
+
   INSERT INTO public.user_active_sessions (user_id, session_id, updated_at)
   VALUES (auth.uid(), v_session_id, now())
   ON CONFLICT (user_id) DO UPDATE

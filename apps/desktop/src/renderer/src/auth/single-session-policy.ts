@@ -1,10 +1,17 @@
 export type StartupSessionDecision = 'claim' | 'allow' | 'replaced'
 
+function decodeBase64UrlUtf8(value: string): string {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')
+  const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))
+  return new TextDecoder().decode(bytes)
+}
+
 export function extractSessionId(accessToken: string): string | null {
   try {
     const parts = accessToken.split('.')
     if (parts.length !== 3) return null
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as { session_id?: unknown }
+    const payload = JSON.parse(decodeBase64UrlUtf8(parts[1])) as { session_id?: unknown }
     return typeof payload.session_id === 'string' && payload.session_id ? payload.session_id : null
   } catch {
     return null

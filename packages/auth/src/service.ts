@@ -75,6 +75,60 @@ export class AuthService {
     await this.client.auth.signOut()
   }
 
+  /** 被另一台设备替换时仅清理本机会话，不能影响新设备。 */
+  async signOutLocal(): Promise<void> {
+    await this.client.auth.signOut({ scope: 'local' })
+  }
+
+  async claimActiveSession(): Promise<{ sessionId: string | null; error: string | null }> {
+    const { data, error } = await this.client.rpc('claim_active_session')
+    return {
+      sessionId: typeof data === 'string' ? data : null,
+      error: error?.message ?? null
+    }
+  }
+
+  async getActiveSessionId(userId: string): Promise<{ sessionId: string | null; error: string | null }> {
+    const { data, error } = await this.client
+      .from('user_active_sessions')
+      .select('session_id')
+      .eq('user_id', userId)
+      .maybeSingle()
+    return {
+      sessionId: typeof data?.session_id === 'string' ? data.session_id : null,
+      error: error?.message ?? null
+    }
+  }
+
+  subscribeToActiveSession(
+    userId: string,
+    onSessionId: (sessionId: string | null) => void,
+    onSubscribed?: () => void
+  ): () => void {
+    const channel = this.client
+      .channel(`active-session:${userId}:${crypto.randomUUID()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'user_active_sessions',
+          filter: `user_id=eq.${userId}`
+        },
+        (payload) => {
+          const row = payload.new as { session_id?: unknown }
+          onSessionId(typeof row.session_id === 'string' ? row.session_id : null)
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') onSubscribed?.()
+      })
+
+    return () => {
+      void this.client.removeChannel(channel)
+    }
+  }
+
   async getSession(): Promise<Session | null> {
     const { data } = await this.client.auth.getSession()
     return data.session

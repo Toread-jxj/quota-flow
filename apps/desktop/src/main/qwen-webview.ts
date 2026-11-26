@@ -1059,7 +1059,7 @@ export async function runQwenGeneration(options: QwenGenerateOptions): Promise<Q
     show: options.showWebview === true,
     width: 1280,
     height: 900,
-    title: '千问生成 - Quota-Flow',
+    title: '千问生成 - FramePilot',
     autoHideMenuBar: true,
     backgroundColor: '#0c0c0c',
     webPreferences: {

@@ -865,7 +865,7 @@ function openLoginWindow(providerId: string, keyId?: string): Promise<ProviderLo
       minWidth: 900,
       minHeight: 640,
       autoHideMenuBar: true,
-      title: '厂商登录 - Quota-Flow',
+      title: '厂商登录 - FramePilot',
       backgroundColor: '#ffffff',
       webPreferences: {
         partition,
@@ -1335,7 +1335,7 @@ async function openProviderSite(
     minWidth: 960,
     minHeight: 640,
     autoHideMenuBar: true,
-    title: '厂商官网 - Quota-Flow',
+    title: '厂商官网 - FramePilot',
     backgroundColor: '#ffffff',
     webPreferences: {
       partition,
@@ -1790,7 +1790,7 @@ export async function captureZhipuConsoleSession(opts?: {
     height: 768,
     minWidth: 840,
     minHeight: 620,
-    title: '⋮⋮  Quota-Flow · 智谱控制台',
+    title: '⋮⋮  FramePilot · 智谱控制台',
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
     // 静默续期窗口不显示，避免打扰用户
@@ -1869,10 +1869,10 @@ export async function captureZhipuConsoleSession(opts?: {
   const CAPTURE_INJECT = INJECT
   const UI_HINT = buildApiKeyHintBar({
     providerKey: 'zhipu',
-    title: 'Quota-Flow · 智谱控制台',
+    title: 'FramePilot · 智谱控制台',
     lines: [
       '请在页面登录后前往「API Key 管理」复制 API Key；',
-      '复制完成后，回到 Quota-Flow 窗口粘贴 API Key 并保存。'
+      '复制完成后，回到 FramePilot 窗口粘贴 API Key 并保存。'
     ],
     buttonText: '已获取key返回',
     onButtonClick:
@@ -1995,7 +1995,7 @@ export async function captureVolcEngineConsoleSession(opts?: {
     show: !quiet,
     paintWhenInitiallyHidden: true,
     autoHideMenuBar: true,
-    title: quiet ? '火山方舟控制台 - Quota-Flow' : 'Quota-Flow · 火山方舟控制台',
+    title: quiet ? '火山方舟控制台 - FramePilot' : 'FramePilot · 火山方舟控制台',
     backgroundColor: '#ffffff',
     webPreferences: {
       partition: volcConsolePartitionFor(optKeyId),
@@ -2464,10 +2464,10 @@ export async function captureVolcEngineConsoleSession(opts?: {
 
   const UI_HINT = buildApiKeyHintBar({
     providerKey: 'volc',
-    title: 'Quota-Flow · 火山方舟控制台',
+    title: 'FramePilot · 火山方舟控制台',
     lines: [
       '请使用「手机号登录/账号登录」，进入「API Key 管理」复制 Key；',
-      '复制完成后，回到 Quota-Flow 窗口粘贴 API Key 并保存。'
+      '复制完成后，回到 FramePilot 窗口粘贴 API Key 并保存。'
     ],
     buttonText: '已获取 key 返回',
     onButtonClick: volcButtonClick
@@ -2958,7 +2958,7 @@ export async function captureBailianConsoleSession(opts?: {
     height: 768,
     minWidth: 840,
     minHeight: 620,
-    title: '⋮⋮  Quota-Flow · 阿里云百炼控制台',
+    title: '⋮⋮  FramePilot · 阿里云百炼控制台',
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
     show: !quiet,
@@ -3025,10 +3025,10 @@ export async function captureBailianConsoleSession(opts?: {
   // ── 主窗口注入：可拖拽提示条 + 「已捕获返回」按钮（数据在隐藏捕获窗口自动抓取）──
   const UI_HINT = buildApiKeyHintBar({
     providerKey: 'bailian',
-    title: 'Quota-Flow · 阿里云百炼控制台',
+    title: 'FramePilot · 阿里云百炼控制台',
     lines: [
       '请在页面登录并复制 API Key；免费额度已由后台自动捕获，',
-      '复制完成后点击下方按钮返回 Quota-Flow 窗口。'
+      '复制完成后点击下方按钮返回 FramePilot 窗口。'
     ],
     buttonText: '已捕获返回',
     onButtonClick: 'window.__QB_UI_SUBMIT__ = true;'
@@ -3194,7 +3194,7 @@ export async function captureTokenhubConsoleSession(opts?: {
     show: !quiet,
     paintWhenInitiallyHidden: true,
     autoHideMenuBar: true,
-    title: quiet ? '腾讯云控制台 - Quota-Flow' : 'Quota-Flow · 腾讯云控制台（TokenHub）',
+    title: quiet ? '腾讯云控制台 - FramePilot' : 'FramePilot · 腾讯云控制台（TokenHub）',
     backgroundColor: '#ffffff',
     webPreferences: {
       partition: tokenhubConsolePartitionFor(optKeyId),
@@ -3218,10 +3218,10 @@ export async function captureTokenhubConsoleSession(opts?: {
   if (!quiet) {
     const UI_HINT = buildApiKeyHintBar({
       providerKey: 'tokenhub',
-      title: 'Quota-Flow · 腾讯云 TokenHub 控制台',
+      title: 'FramePilot · 腾讯云 TokenHub 控制台',
       lines: [
         '请在页面登录后前往「TokenHub → API Key 管理」复制 API Key；',
-        '复制完成后，回到 Quota-Flow 窗口粘贴 API Key 并保存。'
+        '复制完成后，回到 FramePilot 窗口粘贴 API Key 并保存。'
       ],
       buttonText: '已复制，关闭窗口',
       onButtonClick: 'window.close();'

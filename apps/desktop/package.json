@@ -1,8 +1,8 @@
 {
   "name": "@quota-flow/desktop",
   "version": "0.2.8",
-  "description": "Quota-Flow 桌面端（Electron + Vite + React）",
-  "author": "Quota-Flow",
+  "description": "FramePilot 镜枢 · AI 视频创作调度中心（Electron + Vite + React）",
+  "author": "FramePilot",
   "homepage": "https://github.com/Shaun520/quota-flow",
   "private": true,
   "main": "./out/main/index.js",

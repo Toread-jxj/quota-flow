@@ -182,12 +182,12 @@ export default function AuthScreen({
           <div className="auth-header">
             <BrandMark size={32} className="brand-icon" />
             <h1 className="auth-title">
-              {tab === 'login' ? '登录 Quota-Flow' : '注册 Quota-Flow'}
+              {tab === 'login' ? '登录 FramePilot' : '注册 FramePilot'}
             </h1>
             <p className="auth-subtitle">
               {tab === 'login'
-                ? '输入邮箱与密码，开启智能调度之旅'
-                : '创建账号，开启智能调度之旅'}
+                ? '镜枢 · AI 视频创作调度中心'
+                : '创建账号，开启 AI 视频创作之旅'}
             </p>
           </div>
 

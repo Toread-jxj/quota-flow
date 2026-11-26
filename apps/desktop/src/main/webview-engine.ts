@@ -1626,7 +1626,7 @@ async function runDoubaoGenerationInternal(options: DoubaoGenerateOptions): Prom
     show: options.showWebview === true,
     width: 1280,
     height: 900,
-    title: '豆包生成 - Quota-Flow',
+    title: '豆包生成 - FramePilot',
     autoHideMenuBar: true,
     backgroundColor: '#0c0c0c',
     webPreferences: {
@@ -2425,7 +2425,7 @@ export function openDoubaoPage(keyId?: string): { ok: boolean; error?: string } 
     show: true,
     width: 1280,
     height: 900,
-    title: '豆包页面 - Quota-Flow',
+    title: '豆包页面 - FramePilot',
     autoHideMenuBar: true,
     backgroundColor: '#0c0c0c',
     webPreferences: {

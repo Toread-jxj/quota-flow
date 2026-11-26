@@ -710,7 +710,7 @@ export async function runYuanbaoGeneration(options: YuanbaoGenerateOptions): Pro
     show: options.showWebview === true,
     width: 1280,
     height: 900,
-    title: '元宝生成 - Quota-Flow',
+    title: '元宝生成 - FramePilot',
     autoHideMenuBar: true,
     backgroundColor: '#0c0c0c',
     webPreferences: {

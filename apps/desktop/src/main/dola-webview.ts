@@ -792,7 +792,7 @@ export async function runDolaGeneration(options: DolaGenerateOptions): Promise<D
     show: options.showWebview === true,
     width: 1280,
     height: 900,
-    title: 'Dola 生成 - Quota-Flow',
+    title: 'Dola 生成 - FramePilot',
     autoHideMenuBar: true,
     backgroundColor: '#0c0c0c',
     webPreferences: {

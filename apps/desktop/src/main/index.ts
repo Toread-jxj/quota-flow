@@ -46,6 +46,10 @@ let pendingCancel = false
 let lastDispatchCtx: { supabaseUrl: string; supabaseAnonKey: string; userId: string } | null = null
 import { createSupabaseClient, JobService, ProviderService, todayKey } from '@quota-flow/db-supabase'
 
+// 仅改品牌显示名；继续复用旧版 userData 目录，保留登录态、设置、媒体与 WebView 持久化分区。
+app.setName('FramePilot')
+app.setPath('userData', join(app.getPath('appData'), 'Quota-Flow'))
+
 // 本地媒体预览服务：127.0.0.1 随机端口
 //  - 根路径：userData/videos 下 <uuid>.mp4（视频，支持 Range）
 //  - /images/：userData/images 下 <jobId>-<n>.<ext>（图生视频上传的图片副本）

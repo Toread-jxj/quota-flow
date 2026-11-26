@@ -370,7 +370,7 @@ function MainApp({
       <nav className="top-nav">
         <div className="brand">
           <BrandMark size={18} className="brand-icon" />
-          <span>Quota-Flow</span>
+          <span>FramePilot</span>
         </div>
         {visibleTabs.map((t) => {
           const Icon = t.icon
@@ -600,7 +600,7 @@ function MainApp({
               更新检查失败
             </div>
           ) : null}
-          <div className="status-item">Quota-Flow v{desktopPackage.version}</div>
+          <div className="status-item">FramePilot v{desktopPackage.version}</div>
         </div>
       </footer>
       {toast && <div className="app-toast">{toast}</div>}
@@ -626,7 +626,7 @@ function MainApp({
           }
         >
           <div className="updater-prompt">
-            <p>当前版本为 Quota-Flow v{desktopPackage.version}，发现新版本 v{updater.version}。</p>
+            <p>当前版本为 FramePilot v{desktopPackage.version}，发现新版本 v{updater.version}。</p>
             <p>点击“下载更新”后会后台下载安装包，下载完成后可在状态栏或设置中重启安装。</p>
           </div>
         </Modal>

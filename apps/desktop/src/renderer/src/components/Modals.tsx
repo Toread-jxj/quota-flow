@@ -319,7 +319,7 @@ export function SettingsModal({ onClose, updater }: { onClose: () => void; updat
       <div className="form-group updater-settings">
         <label>检查更新</label>
         <div className="updater-settings-row">
-          <span>当前版本：Quota-Flow v{desktopPackage.version}</span>
+          <span>当前版本：FramePilot v{desktopPackage.version}</span>
           <button
             className="btn-sm primary"
             onClick={() => void window.api.updater.check()}
@@ -377,13 +377,13 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
         <div className="about-brand">
           <BrandMark size={42} />
         </div>
-        <div className="about-title">Quota-Flow</div>
+        <div className="about-title">FramePilot</div>
         <div className="about-meta">v{desktopPackage.version}</div>
-        <p className="about-desc">多厂商视频调度与额度管理的桌面工具。</p>
+        <p className="about-desc">镜枢 · AI 视频创作调度中心。</p>
         <div className="about-grid">
           <div className="config-card">
             <div className="config-label">产品</div>
-            <div className="config-val">Quota-Flow</div>
+            <div className="config-val">FramePilot</div>
           </div>
           <div className="config-card">
             <div className="config-label">版本</div>
@@ -395,7 +395,7 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
           <div className="about-team-grid">
             <div className="config-card">
               <div className="config-label">项目组</div>
-              <div className="config-val">Quota-Flow 项目组</div>
+              <div className="config-val">FramePilot 项目组</div>
             </div>
             <div className="config-card">
               <div className="config-label">职责</div>

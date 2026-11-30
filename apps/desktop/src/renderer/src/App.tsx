@@ -125,8 +125,8 @@ function MainApp({
   const [usageScope, setUsageScope] = useState<UsageScope>(readStoredUsageScope)
   // 厂商 / 任务数据提升到 MainApp 层：随 user 挂载/卸载，账号切换时整棵数据树重建，避免残留上一账号数据
   // 厂商数据由 useProviders 统一持有：切 Tab 不重拉，切换个人/团队/全局模式时按 viewScope 自动刷新。
-  const providers = useProviders(viewScope)
-  const jobs = useJobs()
+  const providers = useProviders(viewScope, user, team)
+  const jobs = useJobs(user)
   const [bannerDismissed, setBannerDismissed] = useState(() => readWelcomeDismissed(user.id))
   const onboardStep = useMemo<1 | 2 | 3>(() => {
     if (jobs.hasAnySuccess) return 3
@@ -512,6 +512,8 @@ function MainApp({
           )}
           <div className="tab-pane" style={{ display: resolvedTab === 'dispatch' ? 'flex' : 'none' }}>
             <Dashboard
+              user={user}
+              team={team}
               fresh={fresh}
               banner={bannerVisible}
               step={onboardStep}
@@ -532,6 +534,8 @@ function MainApp({
           </div>
           <div className="tab-pane" style={{ display: resolvedTab === 'providers' ? 'flex' : 'none' }}>
             <Providers
+              user={user}
+              team={team}
               fresh={fresh}
               viewScope={viewScope}
               usageScope={usageScope}
@@ -549,7 +553,7 @@ function MainApp({
             />
           </div>
           <div className="tab-pane" style={{ display: resolvedTab === 'history' ? 'flex' : 'none' }}>
-            <History jobs={jobs} features={permissions.features} onRegenerate={handleRegenerate} />
+            <History user={user} jobs={jobs} features={permissions.features} onRegenerate={handleRegenerate} />
           </div>
           <div className="tab-pane" style={{ display: resolvedTab === 'storyboard' ? 'flex' : 'none' }}>
             <StoryboardEditor user={user} providers={providers} onToast={showToast} />

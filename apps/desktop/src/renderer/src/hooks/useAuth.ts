@@ -235,16 +235,9 @@ export function useAuth(): AuthResult {
 
     const refresh = async (): Promise<void> => {
       if (stopped) return
-      const auth = getAuthService()
-      if (!auth) return
-      const session = await auth.getSession()
-      if (!session || stopped) return
-      const refreshed = await auth.refreshSession()
+      const guard = await ensureFreshSession()
       if (stopped) return
-      if (refreshed) {
-        await window.api.auth.setSession(toTokens(refreshed))
-      } else {
-        await window.api.auth.clearSession()
+      if (!guard.ok) {
         setError('登录已过期，请重新登录')
         setUser(null)
         setTeam(null)

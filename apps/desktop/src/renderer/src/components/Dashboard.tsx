@@ -20,11 +20,11 @@ import { IconInfo, IconMaximize, IconPlay, IconUpload, ProviderIconMark } from '
 import { EmptyState } from './EmptyState'
 import Select from './Select'
 import type { JobItem } from '../hooks/useJobs'
-import { useAuth } from '../hooks/useAuth'
+import type { AuthUser } from '../hooks/useAuth'
 import type { ProvidersResult } from '../hooks/useProviders'
 import { getEncryptedKey } from '../hooks/useProviders'
 import type { JobsResult } from '../hooks/useJobs'
-import type { UsageScope, ViewScope } from '@quota-flow/db-supabase'
+import type { TeamContext, UsageScope, ViewScope } from '@quota-flow/db-supabase'
 import { getAuthService, getProviderService, getSupabaseConfig } from '../auth/service'
 import { ensureFreshSession } from '../auth/session'
 import { VideoThumb } from './VideoThumb'
@@ -150,6 +150,8 @@ const SUBMITTED_STAGES = new Set([
 ])
 
 interface DashboardProps {
+  user: AuthUser
+  team: TeamContext | null
   fresh: boolean
   banner: boolean
   step: 1 | 2 | 3
@@ -233,6 +235,8 @@ function visibleModeOptions(
 }
 
 export default function Dashboard({
+  user,
+  team,
   fresh,
   banner,
   step,
@@ -252,7 +256,6 @@ export default function Dashboard({
   onRegenerateConsumed
 }: DashboardProps) {
   const { aggs: provAggs, zhipuQuotaOverrides, volcTokenOverrides, bailianQuotaOverrides } = providers
-  const { user, team } = useAuth()
   // 「最近生成」面板用独立 recent（首页最近10条），不与历史记录分页/筛选联动，翻页不再影响调度台
   const { recent: jobItems, reload: reloadJobs } = jobs
   const [provider, setProvider] = useState('doubao')

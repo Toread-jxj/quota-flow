@@ -6,7 +6,7 @@ import { IconEye, IconFolder, IconInfo, IconTrash } from './icons'
 import Pagination from './Pagination'
 import Select from './Select'
 import { VideoThumb } from './VideoThumb'
-import { useAuth } from '../hooks/useAuth'
+import type { AuthUser } from '../hooks/useAuth'
 import { getAuthService, getProviderService, getSupabaseConfig } from '../auth/service'
 import type { DesktopFeatureFlags } from '../hooks/useDesktopPermissions'
 import type { JobStatus } from '@quota-flow/db-supabase'
@@ -138,16 +138,17 @@ function timeAgo(iso: string): string {
 }
 
 export default function History({
+  user,
   jobs,
   features = {},
   onRegenerate
 }: {
+  user: AuthUser
   jobs: JobsResult
   features?: Partial<DesktopFeatureFlags>
   onRegenerate?: (item: JobItem) => void
 }) {
   const { loading, error, items, total, page, setPage, setFilters, reload, remove, removeMany, getDetail } = jobs
-  const { user } = useAuth()
   const canDetail = features['history.detail'] !== false
   const canRegenerate = features['history.regenerate'] !== false && !!onRegenerate
   const canCopyPrompt = features['history.copy_prompt'] !== false

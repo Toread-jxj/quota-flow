@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getJobService } from '../auth/service'
 import { ensureFreshSession, isAuthError } from '../auth/session'
-import { useAuth } from './useAuth'
+import type { AuthUser } from './useAuth'
 import { errMsg } from '../utils/error'
 import type { JobListItem, JobListQuery, JobStatus } from '@quota-flow/db-supabase'
 import type { HistoryStatus, JobRecord, WatermarkBBox, WatermarkStatus } from '../../../shared/history'
@@ -166,8 +166,7 @@ export interface JobFilters {
   status: JobStatus | ''
 }
 
-export function useJobs(): JobsResult {
-  const { user } = useAuth()
+export function useJobs(user: AuthUser | null): JobsResult {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [items, setItems] = useState<JobItem[]>([])

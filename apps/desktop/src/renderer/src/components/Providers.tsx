@@ -7,8 +7,8 @@ import Select from './Select'
 import type { ProviderAgg, ProvidersResult } from '../hooks/useProviders'
 import { getEncryptedKey } from '../hooks/useProviders'
 import { getProviderService } from '../auth/service'
-import { useAuth } from '../hooks/useAuth'
-import type { UsageScope, ViewScope } from '@quota-flow/db-supabase'
+import type { AuthUser } from '../hooks/useAuth'
+import type { TeamContext, UsageScope, ViewScope } from '@quota-flow/db-supabase'
 import type { ApiModelInfo } from '../../../preload'
 
 const PAGE_SIZE = 10
@@ -172,6 +172,8 @@ function statusBadge(p: ProviderAgg): { cls: string; label: string } {
 }
 
 interface ProvidersProps {
+  user: AuthUser
+  team: TeamContext | null
   fresh: boolean
   viewScope: ViewScope
   usageScope: UsageScope
@@ -180,8 +182,7 @@ interface ProvidersProps {
   canBind?: boolean
 }
 
-export default function Providers({ fresh, viewScope, usageScope, onBound, providers, canBind = true }: ProvidersProps) {
-  const { user, team } = useAuth()
+export default function Providers({ user, team, fresh, viewScope, usageScope, onBound, providers, canBind = true }: ProvidersProps) {
   const { loading, refreshing, error, aggs, reload, testHealth, rename, setDefault, setEnabled, setProviderKeyScope, unbind, zhipuQuotaOverrides, volcTokenOverrides, bailianQuotaOverrides, tokenhubQuotaOverrides, setKeyHealth, refreshVolcengineModelsOnce, refreshBailianQuotaOnce, refreshTokenhubModelsOnce } = providers
   const [text, setText] = useState('')
   const [statusFilter, setStatusFilter] = useState('')

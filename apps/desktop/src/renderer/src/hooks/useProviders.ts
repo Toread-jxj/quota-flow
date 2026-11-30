@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getAuthService, getProviderService, getSupabaseConfig } from '../auth/service'
 import { ensureFreshSession, isAuthError } from '../auth/session'
-import { useAuth } from './useAuth'
+import type { AuthUser } from './useAuth'
 import { errMsg } from '../utils/error'
 import { getHealthCheckIntervalMs } from '../components/Modals'
 import { DEFAULT_SUPPORTED_DURATIONS } from '../spec'
@@ -10,6 +10,7 @@ import type {
   ProviderMeta,
   ProviderService,
   QuotaLedgerRow,
+  TeamContext,
   ViewScope
 } from '@quota-flow/db-supabase'
 
@@ -242,8 +243,11 @@ export interface ProvidersResult {
   refreshTokenhubModelsOnce: (keyId: string, maxStaleMs?: number) => Promise<string | false>
 }
 
-export function useProviders(viewScope: ViewScope = 'personal'): ProvidersResult {
-  const { user, team } = useAuth()
+export function useProviders(
+  viewScope: ViewScope = 'personal',
+  user: AuthUser | null,
+  team: TeamContext | null
+): ProvidersResult {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)

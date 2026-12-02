@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { parseStoryboardText } from './storyboard'
+import { findStoryboardFiles, parseStoryboardText } from './storyboard'
 
 const oldFormat = `# 《旧格式》全剧分镜提示词
 
@@ -20,6 +22,49 @@ const oldFormat = `# 《旧格式》全剧分镜提示词
 
 【对白】
 ｜ROLE_A｜：“Old line.”
+`
+
+const jimeng20Format = `# 《即梦标准格式》Seedance 2.0 提示词
+
+**2 段 × 15 秒 · 横版 16:9 · 全能参考**
+
+## S04
+
+### E01-01｜09:45 门外
+
+图片顺序
+
+1. \`DMT_E03_Corridor_v01.png\` · 会议室外走廊的全景构图
+2. \`DMT_C03_ChloeNeat_v01.png\` · 玫红西装女士
+
+\`\`\`text
+【首镜｜0.5 秒参考图全景】照 @图片1 固定全景，先保持 0.5 秒。
+
+【参考绑定】@图片1 对应走廊；@图片2 对应女士。
+
+【场面】当代欧美真人写实，原走廊室内光线。
+
+【切镜1】女士走向双门，说 {The preview is ready.}。
+\`\`\`
+
+---
+
+### E01-02｜取消通知压在下面
+
+图片顺序
+
+1. \`DMT_E12_Boardroom_DoorDry_v01.png\` · 会议室母景
+2. [E01-02_椅位参考_西3西4.png](E01-02_椅位参考_西3西4.png) · 椅位参考
+
+\`\`\`text
+【首镜｜0.5 秒参考图全景】照 @图片1，从南门朝内拍。
+
+【参考绑定】@图片1 对应会议室；@图片2 对应椅位参考。
+
+【场面】窗侧自然日光，固定房间结构。
+
+【首镜续拍】女士进入会议室。
+\`\`\`
 `
 
 const newFormat = `# 《新格式》｜全片2段分镜提示词
@@ -58,6 +103,76 @@ const newFormat = `# 《新格式》｜全片2段分镜提示词
 `
 
 describe('parseStoryboardText', () => {
+  it('优先解析即梦2.0三级标题、图片顺序和text代码块', () => {
+    const shots = parseStoryboardText(jimeng20Format)
+    expect(shots).toHaveLength(2)
+    expect(shots.map((shot) => ({ id: shot.id, title: shot.title, durationSec: shot.durationSec }))).toEqual([
+      { id: 'E01-01', title: '09:45 门外', durationSec: 15 },
+      { id: 'E01-02', title: '取消通知压在下面', durationSec: 15 }
+    ])
+    expect(shots[0].refs).toEqual(['DMT_E03_Corridor_v01', 'DMT_C03_ChloeNeat_v01'])
+    expect(shots[1].refs).toEqual(['DMT_E12_Boardroom_DoorDry_v01', 'E01-02_椅位参考_西3西4'])
+    expect(shots[0].prompt).toContain('【首镜｜0.5 秒参考图全景】照 @图片1 固定全景')
+    expect(shots[0].prompt).toContain('【切镜1】女士走向双门')
+    expect(shots[0].prompt).not.toContain('图片顺序')
+    expect(shots[0].prompt).not.toContain('```text')
+  })
+
+  it('Markdown 图片链接使用链接目标文件名而不是显示文字', () => {
+    const text = jimeng20Format.replace(
+      '[E01-02_椅位参考_西3西4.png](E01-02_椅位参考_西3西4.png)',
+      '[椅位参考](assets/E01-02_椅位参考_西3西4.png)'
+    )
+    const shots = parseStoryboardText(text)
+    expect(shots[1].refs).toEqual(['DMT_E12_Boardroom_DoorDry_v01', 'E01-02_椅位参考_西3西4'])
+  })
+
+  it('即梦2.0任一分段缺少标准结构时明确报错而不是静默少段', () => {
+    const broken = jimeng20Format.replace('```text\n【首镜｜0.5 秒参考图全景】照 @图片1，从南门朝内拍。', '【首镜】缺少代码围栏')
+    expect(() => parseStoryboardText(broken)).toThrow('E01-02')
+  })
+
+  it('即梦2.0标题缺少分隔符时明确报错而不是静默少段', () => {
+    const broken = jimeng20Format.replace('### E01-02｜取消通知压在下面', '### E01-02 取消通知压在下面')
+    expect(() => parseStoryboardText(broken)).toThrow('标题格式错误')
+  })
+
+  it('即梦2.0段号必须连续且唯一', () => {
+    const skipped = jimeng20Format.replace('### E01-02｜取消通知压在下面', '### E01-03｜取消通知压在下面')
+    expect(() => parseStoryboardText(skipped)).toThrow('段号不连续')
+
+    const duplicated = jimeng20Format.replace('### E01-02｜取消通知压在下面', '### E01-01｜取消通知压在下面')
+    expect(() => parseStoryboardText(duplicated)).toThrow('段号重复')
+  })
+
+  it('即梦2.0保留重复图片的列表位置', () => {
+    const repeated = jimeng20Format.replace(
+      '2. `DMT_C03_ChloeNeat_v01.png` · 玫红西装女士',
+      '2. `DMT_E03_Corridor_v01.png` · 再次绑定同一走廊'
+    )
+    expect(parseStoryboardText(repeated)[0].refs).toEqual(['DMT_E03_Corridor_v01', 'DMT_E03_Corridor_v01'])
+  })
+
+  it('即梦2.0与旧任务标题混合时明确报错', () => {
+    const mixed = `${jimeng20Format}\n\n${oldFormat}`
+    expect(() => parseStoryboardText(mixed)).toThrow('不能混用')
+  })
+
+  it('工作目录自动发现时即梦2.0标准文件优先于旧格式', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qf-storyboard-'))
+    const jimengFile = join(dir, 'seedance.md')
+    const oldFile = join(dir, 'old.md')
+    try {
+      writeFileSync(jimengFile, jimeng20Format, 'utf8')
+      writeFileSync(oldFile, newFormat, 'utf8')
+      const files = await findStoryboardFiles(dir)
+      expect(files[0]).toBe(jimengFile)
+      expect(files).toContain(oldFile)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('保留旧 V001 三字段格式的解析行为', () => {
     const shots = parseStoryboardText(oldFormat)
     expect(shots).toHaveLength(1)
@@ -110,13 +225,23 @@ describe('parseStoryboardText', () => {
     expect(shots[0]).toMatchObject({ id: 'V012', durationSec: 15 })
   })
 
-  it('完整量产文件解析为43个任务且每段保留4个内部镜头', () => {
+  it('完整量产文件解析为预期任务数', () => {
     const fixture = process.env.QF_STORYBOARD_FIXTURE
     if (!fixture) return
     const shots = parseStoryboardText(readFileSync(fixture, 'utf8'))
-    expect(shots).toHaveLength(43)
+    const expectedCount = Number(process.env.QF_STORYBOARD_EXPECTED_COUNT || '43')
+    expect(shots).toHaveLength(expectedCount)
+
+    if (/^###\s*E\d+-\d+[｜|]/m.test(readFileSync(fixture, 'utf8'))) {
+      expect(shots[0]).toMatchObject({ id: 'E01-01', durationSec: 15 })
+      expect(shots[shots.length - 1]?.id).toBe(`E01-${String(expectedCount).padStart(2, '0')}`)
+      expect(shots.every((shot) => shot.durationSec === 15 && shot.refs.length > 0)).toBe(true)
+      expect(shots.every((shot) => !shot.prompt.includes('图片顺序') && !shot.prompt.includes('```text'))).toBe(true)
+      return
+    }
+
     expect(shots[0]).toMatchObject({ id: 'E01-V01', title: '收回私人邀请', durationSec: 15 })
-    expect(shots[42].id).toBe('E01-V43')
+    expect(shots[shots.length - 1]?.id).toBe(`E01-V${String(expectedCount).padStart(2, '0')}`)
     for (const shot of shots) {
       expect(shot.actions).toHaveLength(4)
       expect(shot.actions.every(Boolean)).toBe(true)

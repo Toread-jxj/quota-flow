@@ -187,6 +187,75 @@ function buildRawPrompt(body: string, refs: string[], refLabels: string[]): stri
   return prompt
 }
 
+interface Jimeng20Segment {
+  id: string
+  title: string
+  prompt: string
+  refs: string[]
+}
+
+/** 即梦 2.0 标准格式：三级标题 + 图片顺序 + text 代码块。 */
+function parseJimeng20Segments(text: string): Jimeng20Segment[] {
+  const headingLines = text.match(/^###\s*E\d+-\d+.*$/gm) || []
+  const headingRe = /^###\s*(E\d+-\d+)[｜|]\s*(.+?)\s*$/gm
+  const headings: { index: number; bodyStart: number; id: string; title: string }[] = []
+  let match
+  const validHeadingLines = new Set<string>()
+  while ((match = headingRe.exec(text)) !== null) {
+    const title = match[2].trim()
+    if (!title) throw new Error(`即梦2.0标题格式错误：${match[1]} 缺少标题`)
+    validHeadingLines.add(match[0].trim())
+    headings.push({ index: match.index, bodyStart: headingRe.lastIndex, id: match[1], title })
+  }
+  for (const line of headingLines) {
+    if (!validHeadingLines.has(line.trim())) {
+      const id = line.match(/E\d+-\d+/)?.[0] || line.trim()
+      throw new Error(`即梦2.0标题格式错误：${id}，应使用“### E01-01｜标题”`)
+    }
+  }
+
+  if (headings.length === 0) throw new Error('即梦2.0未找到有效任务标题')
+
+  const headingPositions = new Set(headings.map((heading) => heading.index))
+  if (headingPositions.size !== headings.length) throw new Error('即梦2.0任务标题重复')
+
+  const seenIds = new Set<string>()
+  let previousNumber = 0
+  for (const heading of headings) {
+    if (seenIds.has(heading.id)) throw new Error(`即梦2.0段号重复：${heading.id}`)
+    seenIds.add(heading.id)
+    const number = Number(heading.id.split('-')[1])
+    if (number !== previousNumber + 1) throw new Error(`即梦2.0段号不连续：${heading.id}`)
+    previousNumber = number
+  }
+
+  const segments: Jimeng20Segment[] = []
+  for (let i = 0; i < headings.length; i++) {
+    const heading = headings[i]
+    const end = i + 1 < headings.length ? headings[i + 1].index : text.length
+    const body = text.slice(heading.bodyStart, end)
+    const promptMatch = body.match(/```text\s*\n([\s\S]*?)\n```/i)
+    if (!promptMatch) throw new Error(`即梦2.0分段 ${heading.id} 缺少 text 代码块`)
+
+    const beforePrompt = body.slice(0, promptMatch.index ?? 0)
+    const imageOrderMatch = beforePrompt.match(/(?:^|\n)\s*图片顺序\s*\n([\s\S]*)$/)
+    if (!imageOrderMatch) throw new Error(`即梦2.0分段 ${heading.id} 缺少图片顺序`)
+
+    const refs: string[] = []
+    const lineRe = /^\s*\d+[.)、]\s*(?:`([^`]+)`|\[[^\]]+\]\(([^\)]+)\))/gm
+    let lineMatch
+    while ((lineMatch = lineRe.exec(imageOrderMatch[1])) !== null) {
+      const fileName = (lineMatch[1] || lineMatch[2] || '').trim()
+      const stem = fileName.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '')
+      if (stem) refs.push(stem)
+    }
+    if (refs.length === 0) throw new Error(`即梦2.0分段 ${heading.id} 的图片顺序无法识别`)
+
+    segments.push({ id: heading.id, title: heading.title, prompt: promptMatch[1].trim(), refs })
+  }
+  return segments
+}
+
 /** 解析段标题行：从「## V001｜字段1｜字段2」中识别时码（分:秒）与标题，不假设位置 */
 function parseHeading(line: string): { id: string; title: string; fromT: string; toT: string } | null {
   const m = line.match(/^##\s*([^｜|]+)[｜|]\s*(.+)$/)
@@ -215,8 +284,15 @@ function extractTitle(body: string): string {
 }
 
 /** 内容打分：判断 .md 文本是否像分镜词（靠结构特征，不靠文件名） */
+function storyboardFormatPriority(text: string): number {
+  return /^###\s*E\d+-\d+[｜|]/m.test(text) && /(?:^|\n)\s*图片顺序\s*\n/.test(text) && /```text\s*\n/i.test(text)
+    ? 1
+    : 0
+}
+
 function storyboardScore(text: string): number {
   let score = 0
+  if (storyboardFormatPriority(text) > 0) score += 6 // 即梦 2.0 标准格式
   if (/^##\s*(?:V\d+|E\d+-V\d+)[｜|]/m.test(text)) score += 3 // 分段标题（V001 / E01-V01）
   if (/【[^】]*镜头[^】]*】/.test(text)) score += 3 // 镜头栏目（核心特征）
   if ((text.match(/【[^】]+】/g) || []).length >= 3) score += 2 // 多个栏目
@@ -228,6 +304,26 @@ function storyboardScore(text: string): number {
 
 // ---- 主解析：文本 → 结构化 shots（默认 raw）----
 export function parseStoryboardText(text: string): StoryboardShot[] {
+  const hasJimengHeadings = /^###\s*E\d+-\d+[｜|]/m.test(text)
+  const hasLegacyHeadings = /^##\s*(?:V\d+|E\d+-V\d+)[｜|]/m.test(text)
+  if (hasJimengHeadings && hasLegacyHeadings) throw new Error('同一分镜文件不能混用即梦2.0与旧任务标题格式')
+
+  const jimengSegments = hasJimengHeadings ? parseJimeng20Segments(text) : []
+  if (jimengSegments.length > 0) {
+    return jimengSegments.map((segment, offset) => ({
+      index: offset + 1,
+      id: segment.id,
+      title: segment.title,
+      durationSec: 15,
+      scene: stripRefs(grab(segment.prompt, '场面')).split('。')[0],
+      actions: [],
+      dialogue: [],
+      refs: segment.refs,
+      images: [],
+      prompt: segment.prompt
+    }))
+  }
+
   const segRe = /^##\s*((?:V\d+|E\d+-V\d+))[｜|]/gm
   const starts: number[] = []
   let m
@@ -333,7 +429,7 @@ export async function findStoryboardFiles(workDir: string): Promise<string[]> {
   }
 
   // 读内容打分：只保留像分镜词的（靠结构特征，不靠文件名），按匹配度降序
-  const scored: { path: string; score: number }[] = []
+  const scored: { path: string; priority: number; score: number }[] = []
   for (const p of candidates) {
     let text = ''
     try {
@@ -342,9 +438,9 @@ export async function findStoryboardFiles(workDir: string): Promise<string[]> {
       continue
     }
     const s = storyboardScore(text)
-    if (s >= 3) scored.push({ path: p, score: s })
+    if (s >= 3) scored.push({ path: p, priority: storyboardFormatPriority(text), score: s })
   }
-  scored.sort((a, b) => b.score - a.score)
+  scored.sort((a, b) => b.priority - a.priority || b.score - a.score)
   return scored.map((x) => x.path)
 }
 

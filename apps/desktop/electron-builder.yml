@@ -1,4 +1,4 @@
-appId: com.quotaflow.desktop
+appId: com.framepilot.desktop
 productName: FramePilot
 directories:
   output: release

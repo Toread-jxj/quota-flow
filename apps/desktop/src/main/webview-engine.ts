@@ -185,6 +185,24 @@ const openVideoTabScript = (): unknown => {
   return { ok: true, text: textOf(hit).slice(0, 20) }
 }
 
+// macOS 上页面内 .click() 可能只触发普通聊天而未激活视频工具；页面脚本只返回入口中心点，点击由主进程发送。
+const getDoubaoVideoTabClickPointScript = (): unknown => {
+  const norm = (s: string): string => (s || '').trim()
+  const btns = [...document.querySelectorAll('button, [role="button"], [role="tab"]')].filter(
+    (b) => (b as HTMLElement).offsetParent !== null
+  )
+  const textOf = (b: Element): string => norm((b as HTMLElement).textContent || '') || norm(b.getAttribute('aria-label') || '') || norm(b.getAttribute('title') || '')
+  const hit =
+    btns.find((b) => textOf(b) === '视频生成') ||
+    btns.find((b) => {
+      const t = textOf(b)
+      return t.includes('视频生成') && !/额度|计算|说明|提示|帮助/.test(t)
+    })
+  if (!hit) return { ok: false, reason: '未找到「视频生成」入口' }
+  const rect = hit.getBoundingClientRect()
+  return { ok: true, x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }
+}
+
 // 上传图片（图生视频）：找到上传 input，注入 File 并触发 change，动态检测上传状态
 const uploadImagesScript = (
   dataUrls: string[],
@@ -1443,6 +1461,14 @@ const readRiskScript = (): unknown => {
   return { type, detail: w.detail || null, domVerify, disclaimer }
 }
 
+async function sendDoubaoNativeClick(win: BrowserWindow, x: number, y: number): Promise<void> {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) throw new Error('豆包窗口已关闭')
+  win.webContents.sendInputEvent({ type: 'mouseMove', x, y })
+  win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+  win.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+  await sleep(300)
+}
+
 async function sendDoubaoNativeEnter(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed() || win.webContents.isDestroyed()) throw new Error('豆包窗口已关闭')
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ENTER' })
@@ -1834,31 +1860,62 @@ async function runDoubaoGenerationInternal(options: DoubaoGenerateOptions): Prom
     }
     if (await waitOrAbort(500)) return abortNow()
     try {
-      const openTabOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript('(' + openVideoTabScript.toString() + ')()', true), windowClosed)
-      if (!('value' in openTabOperation)) return failUserClosed()
+      if (process.platform === 'darwin') {
+        win.show()
+        win.focus()
+        const pointOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript(
+          '(' + getDoubaoVideoTabClickPointScript.toString() + ')()',
+          true
+        ), windowClosed)
+        if (!('value' in pointOperation)) return failUserClosed()
+        const clickPoint = pointOperation.value as { ok?: boolean; x?: number; y?: number }
+        if (clickPoint.ok && typeof clickPoint.x === 'number' && typeof clickPoint.y === 'number') {
+          await sendDoubaoNativeClick(win, clickPoint.x, clickPoint.y)
+        }
+      } else {
+        const openTabOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript('(' + openVideoTabScript.toString() + ')()', true), windowClosed)
+        if (!('value' in openTabOperation)) return failUserClosed()
+      }
     } catch {
       if (userClosed) return failUserClosed()
     }
     for (let i = 0; i < 8; i++) {
       if (await waitOrAbort(1500)) return abortNow()
       try {
-        const inspectTabOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript(
-          '(' + inspectScript.toString() + ')()',
-          true
-        ), windowClosed)
-        if (!('value' in inspectTabOperation)) return failUserClosed()
-        const vv = inspectTabOperation.value as { inputFound?: boolean; inputTag?: string }
-        if (vv && vv.inputFound && vv.inputTag === 'div') {
-          entered = true
-          break
+        if (process.platform === 'darwin') {
+          const modeOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript(
+            '(' + readDurationStateScript.toString() + ')()',
+            true
+          ), windowClosed)
+          if (!('value' in modeOperation)) return failUserClosed()
+          const modeState = modeOperation.value as { triggerText?: string }
+          if (typeof modeState.triggerText === 'string' && /^自动\s*·\s*\d+\s*s$/i.test(modeState.triggerText.trim())) {
+            entered = true
+            break
+          }
+        } else {
+          const inspectTabOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript(
+            '(' + inspectScript.toString() + ')()',
+            true
+          ), windowClosed)
+          if (!('value' in inspectTabOperation)) return failUserClosed()
+          const vv = inspectTabOperation.value as { inputFound?: boolean; inputTag?: string }
+          if (vv && vv.inputFound && vv.inputTag === 'div') {
+            entered = true
+            break
+          }
         }
       } catch {
         if (userClosed) return failUserClosed()
       }
     }
   }
+  if (process.platform === 'darwin' && !entered) {
+    closeWindow('submit-failed', { stage: 'open-video-tab', platform: 'darwin' })
+    return fail('macOS 未能进入豆包视频生成模式，已停止自动提交，窗口已保留')
+  }
   if (!entered) {
-    // 未进入视频生成界面：不阻断任务，继续尝试通过提示词发送（豆包按提示词文本解析生成模式）。
+    // Windows 保持既有行为：未确认进入视频生成界面时继续按提示词文本解析生成模式。
   }
 
   {

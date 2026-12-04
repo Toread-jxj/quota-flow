@@ -37,6 +37,34 @@ describe('豆包网页请求与子窗口合同', () => {
     expect(inspectScriptBlock.indexOf('.slice(0, 20)')).toBe(-1)
   })
 
+  it('macOS 必须用 Electron 原生鼠标激活视频生成入口，未确认进入时不得提交到普通聊天', () => {
+    const text = source()
+    expect(text).toContain("if (process.platform === 'darwin')")
+    expect(text).toContain('getDoubaoVideoTabClickPointScript')
+    expect(text).toContain('win.show()')
+    expect(text).toContain('win.focus()')
+    expect(text).toContain('sendDoubaoNativeClick(win, clickPoint.x, clickPoint.y)')
+    expect(text).toContain("'(' + readDurationStateScript.toString() + ')()'")
+    expect(text).toContain("/^自动\\s*·\\s*\\d+\\s*s$/i.test(modeState.triggerText.trim())")
+    expect(text).toContain("if (process.platform === 'darwin' && !entered)")
+    expect(text).toContain("return fail('macOS 未能进入豆包视频生成模式，已停止自动提交，窗口已保留')")
+  })
+
+  it('进入视频模式后必须按指定模型和15秒时长设置完成再提交', () => {
+    const text = source()
+    const enteredGate = text.indexOf("if (process.platform === 'darwin' && !entered)")
+    const modelStep = text.indexOf("progress(options, 'apply-model'", enteredGate)
+    const durationStep = text.indexOf("progress(options, 'apply-duration'", modelStep)
+    const durationVerify = text.indexOf('if (!durApply.ok)', durationStep)
+    const submitStep = text.indexOf("trace('submit-start'", durationVerify)
+    expect(enteredGate).toBeGreaterThan(-1)
+    expect(modelStep).toBeGreaterThan(enteredGate)
+    expect(durationStep).toBeGreaterThan(modelStep)
+    expect(durationVerify).toBeGreaterThan(durationStep)
+    expect(submitStep).toBeGreaterThan(durationVerify)
+    expect(text).toContain('options.durationSec === 15 ? 15 : 5')
+  })
+
   it('主提示词提交必须使用 Electron 原生 Enter，且不得用输入框清空作为成功硬门槛', () => {
     const text = source()
     const imgSubmitStart = text.indexOf('const insertPromptAndSubmitScript')

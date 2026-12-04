@@ -6,7 +6,7 @@
 // 窗口策略：默认隐藏；设置「显示豆包窗口」（showWebview=true，本地缓存，用于测试/观察）时可见。
 //   注意：隐藏窗口下豆包发送事件可能不触发（Enter/点击在无焦点页面失效），测试时可开启显示。
 
-import { BrowserWindow, dialog, session } from 'electron'
+import { app, BrowserWindow, dialog, session } from 'electron'
 import { logGeneration } from './diagnostics'
 import {
   raceDoubaoOperationWithClose,
@@ -1222,7 +1222,7 @@ async function applyDoubaoModel(
   } catch {
     return { ok: false, reason: '读取模型选择器失败' }
   }
-  if (!state.triggerText) return { ok: true } // 页面无模型选择器（页面结构变化），不阻断
+  if (!state.triggerText) return { ok: false, reason: '未找到模型选择器' }
   // 目标已选中（trigger 文本含目标）则跳过
   if (state.triggerText.toLowerCase().replace(/\s+/g, '').includes(target.toLowerCase().replace(/\s+/g, ''))) {
     return { ok: true, changed: false }
@@ -1861,8 +1861,10 @@ async function runDoubaoGenerationInternal(options: DoubaoGenerateOptions): Prom
     if (await waitOrAbort(500)) return abortNow()
     try {
       if (process.platform === 'darwin') {
+        app.focus({ steal: true })
         win.show()
         win.focus()
+        await sleep(300)
         const pointOperation = await raceDoubaoOperationWithClose(win.webContents.executeJavaScript(
           '(' + getDoubaoVideoTabClickPointScript.toString() + ')()',
           true
@@ -1928,6 +1930,10 @@ async function runDoubaoGenerationInternal(options: DoubaoGenerateOptions): Prom
     const modelOperation = await raceDoubaoOperationWithClose(applyDoubaoModel(win, options.model), windowClosed)
     if (!('value' in modelOperation)) return failUserClosed()
     const modelApply = modelOperation.value
+    if (process.platform === 'darwin' && !modelApply.ok) {
+      closeWindow('submit-failed', { stage: 'apply-model', model: options.model, reason: modelApply.reason || null })
+      return fail(`macOS 未能设置指定模型 ${options.model}：${modelApply.reason || '模型选择失败'}，窗口已保留`)
+    }
     if (!modelApply.ok) {
       // 模型设置失败：不阻断任务，跳过模型切换，继续发送
     }

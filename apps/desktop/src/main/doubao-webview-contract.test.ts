@@ -41,8 +41,10 @@ describe('豆包网页请求与子窗口合同', () => {
     const text = source()
     expect(text).toContain("if (process.platform === 'darwin')")
     expect(text).toContain('getDoubaoVideoTabClickPointScript')
+    expect(text).toContain("app.focus({ steal: true })")
     expect(text).toContain('win.show()')
     expect(text).toContain('win.focus()')
+    expect(text).toContain('await sleep(300)')
     expect(text).toContain('sendDoubaoNativeClick(win, clickPoint.x, clickPoint.y)')
     expect(text).toContain("'(' + readDurationStateScript.toString() + ')()'")
     expect(text).toContain("/^自动\\s*·\\s*\\d+\\s*s$/i.test(modeState.triggerText.trim())")
@@ -63,6 +65,9 @@ describe('豆包网页请求与子窗口合同', () => {
     expect(durationVerify).toBeGreaterThan(durationStep)
     expect(submitStep).toBeGreaterThan(durationVerify)
     expect(text).toContain('options.durationSec === 15 ? 15 : 5')
+    expect(text).toContain("if (process.platform === 'darwin' && !modelApply.ok)")
+    expect(text).toContain("return fail(`macOS 未能设置指定模型 ${options.model}：${modelApply.reason || '模型选择失败'}，窗口已保留`)")
+    expect(text).toContain("if (!state.triggerText) return { ok: false, reason: '未找到模型选择器' }")
   })
 
   it('主提示词提交必须使用 Electron 原生 Enter，且不得用输入框清空作为成功硬门槛', () => {
